@@ -1,0 +1,28 @@
+package main
+
+import (
+	"github.com/starfederation/datastar-go/datastar"
+	"net/http"
+)
+
+var list = []string{"hello", "world"}
+
+templ TodoList(arr []string) {
+	<div id="todo-list" data-init="@get('/api/todo-list')">
+		for index, item := range arr {
+			@TodoListItem(index, false, item)
+		}
+		<button type="button" data-on:click="@put('/api/todo-list')">Add</button>
+	</div>
+}
+
+func init() {
+	http.HandleFunc("GET /api/todo-list", func(w http.ResponseWriter, r *http.Request) {
+		datastar.NewSSE(w, r).PatchElementTempl(TodoList(list))
+	})
+
+	http.HandleFunc("PUT /api/todo-list", func(w http.ResponseWriter, r *http.Request) {
+		list = append(list, "world")
+		datastar.NewSSE(w, r).PatchElementTempl(TodoList(list))
+	})
+}

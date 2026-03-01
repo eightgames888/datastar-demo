@@ -1,0 +1,100 @@
+package main
+
+import (
+	"fmt"
+	"github.com/starfederation/datastar-go/datastar"
+	"net/http"
+	"strconv"
+)
+
+templ TodoListItemEditing(index int, item string) {
+	<form
+		data-on:submit={ fmt.Sprintf(`
+		@post('/api/todo-list/%s', { contentType: 'form' })
+	`, strconv.Itoa(index) ) }
+	>
+		<input type="text" name="content" value={ item }/>
+		<button type="submit">Confirm </button>
+		<button
+			type="button"
+			data-on:click={ "@get('" + "/api/todo-list/" + strconv.Itoa(index) + "/cancel" + "')" }
+		>
+			Cancel
+		</button>
+	</form>
+}
+
+templ TodoListItemNotEditing(index int, item string) {
+	{ item }
+	<button
+		type="button"
+		data-on:click={ "@delete('" + "/api/todo-list/" + strconv.Itoa(index) + "')" }
+	>
+		Delete
+	</button>
+	<button
+		type="button"
+		data-on:click={ "@get('" + "/api/todo-list/" + strconv.Itoa(index) + "/edit" + "')" }
+	>
+		Edit
+	</button>
+}
+
+templ TodoListItem(index int, editing bool, item string) {
+	<div id={ "todo-list-item" + "-" + strconv.Itoa(index) }>
+		if (editing) {
+			@TodoListItemEditing(index, item)
+		} else {
+			@TodoListItemNotEditing(index, item)
+		}
+	</div>
+}
+
+func init() {
+	http.HandleFunc("DELETE /api/todo-list/{index}", func(w http.ResponseWriter, r *http.Request) {
+		index, _ := strconv.Atoi(r.PathValue("index"))
+		list = append(list[:index], list[index+1:]...)
+		datastar.NewSSE(w, r).PatchElementTempl(TodoList(list))
+	})
+
+	http.HandleFunc("GET /api/todo-list/{index}/edit", func(w http.ResponseWriter, r *http.Request) {
+		index, _ := strconv.Atoi(r.PathValue("index"))
+		datastar.NewSSE(w, r).PatchElementTempl(TodoListItem(index, true, list[index]))
+	})
+
+	http.HandleFunc("GET /api/todo-list/{index}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		index, _ := strconv.Atoi(r.PathValue("index"))
+		datastar.NewSSE(w, r).PatchElementTempl(TodoListItem(index, false, list[index]))
+	})
+
+	http.HandleFunc("POST /api/todo-list/{index}", func(w http.ResponseWriter, r *http.Request) {
+		// 1. 解析表单数据
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "无法解析表单", http.StatusBadRequest)
+			return
+		}
+
+		// 2. 获取 input name="content" 的值
+		content := r.FormValue("content")
+		if content == "" {
+			// 可以根据需求决定是否允许空值
+		}
+
+		// 3. 获取路径中的 index 参数
+		indexStr := r.PathValue("index")
+		index, err := strconv.Atoi(indexStr)
+		if err != nil || index < 0 || index >= len(list) {
+			http.Error(w, "索引无效", http.StatusBadRequest)
+			return
+		}
+
+		// 4. 更新内存中的数据
+		list[index] = content
+
+		// 5. 使用 SSE 返回更新后的 HTML 片段
+		// 假设 TodoListItem(index, editing, content) 第两个参数 false 表示退出编辑状态
+		sse := datastar.NewSSE(w, r)
+		sse.PatchElementTempl(TodoListItem(index, false, list[index]))
+	})
+
+}
